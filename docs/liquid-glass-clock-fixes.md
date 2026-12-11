@@ -4,61 +4,52 @@
 **Fix Branch:** `fix/liquid-glass-and-clock-animations`  
 **Date:** 2026-12-11
 
+**Pull Requests:**
+- `platform_frameworks_base`: https://github.com/AuroraAOSP/platform_frameworks_base/pull/1
+- `platform_packages_apps_Launcher3`: https://github.com/AuroraAOSP/platform_packages_apps_Launcher3/pull/1
+
 ---
 
 ## `AuroraAOSP/platform_frameworks_base`
 
-- [ ] **Bug 1 (Critical): Lockscreen Clock Glass Shader Uniform Buffer Truncation & Field Mismatch**
+- [x] **Bug 1 (Critical): Lockscreen Clock Glass Shader Uniform Buffer Truncation & Field Mismatch** — Fixed in PR #1 (`c28a6a9`)
   - **File:** `packages/SystemUI/src/com/android/systemui/prism/PrismLiquidGlass.kt` (`PrismClockGlyphGlass.applyLayer`)
-  - **Issue:** `GLYPH_SHADER` declares 8 `float4` uniforms (128 bytes: `geometry`, `optics`, `lightSat`, `tintColor`, `hlCore`, `hlBorder`, `innerTint`, `misc`), but `applyLayer` allocates only 64 bytes (4 `float4`s). In addition, `optics.y` passes `depthEffect` (0..1) while the shader reads `stepPx = max(optics.y, 1.0)`, and `lightSat.w` hardcodes `1f` instead of `params.brightness`.
-  - **Fix:** Allocate 128 bytes, pack all 8 `float4` uniforms matching `GLYPH_SHADER` layout (`stepPx` in `optics.y`, `params.brightness` in `lightSat.w`, plus `hlCore`, `hlBorder`, `innerTint`, and `misc` with `darkMode` / `blendStrength`).
+  - **Fix:** Expanded uniform buffer to 128 bytes (8 `float4`s), mapped `optics.y` to `stepPx`, passed `params.brightness` to `lightSat.w`, and populated `hlCore`, `hlBorder`, `innerTint`, and `misc` (`darkMode` / `blendStrength`).
 
-- [ ] **Bug 4 (Medium): Per-Frame `Log.i` Spam & Per-Draw `RuntimeShader` Allocation**
+- [x] **Bug 4 (Medium): Per-Frame `Log.i` Spam & Per-Draw `RuntimeShader` Allocation** — Fixed in PR #1 (`6b00370`, `c28a6a9`)
   - **Files:**
-    - `packages/SystemUI/src/com/android/systemui/prism/PrismQsElementGlass.kt` (`Modifier.prismSurfaceGlass`, `PrismNotificationGlass.drawCardOverlay`)
-    - `packages/SystemUI/src/com/android/systemui/prism/PrismLiquidGlass.kt` (`PrismGlassSupport`)
-  - **Issue:** `drawWithContent` logs `Log.i("PrismSurfaceGlass", ...)` every frame at 120Hz; `PrismGlassSupport.renderFluidClockGlyphs` / `setLockscreenAlpha` / `setLockscreenVisibility` also spam `Log.i`. `PrismNotificationGlass.drawCardOverlay` instantiates a new `RuntimeShader` on every `onDraw` call.
-  - **Fix:** Remove/demote per-frame `Log.i` calls and cache the `RuntimeShader` instance in `PrismNotificationGlass`.
+    - `packages/SystemUI/src/com/android/systemui/prism/PrismQsElementGlass.kt`
+    - `packages/SystemUI/src/com/android/systemui/prism/PrismLiquidGlass.kt`
+  - **Fix:** Removed per-frame `Log.i` calls and cached `RuntimeShader` in `PrismNotificationGlass`.
 
-- [ ] **Bug 5 (Critical): Screen-Off Clock Return Flight Pivot Mismatch & Stale Snapshot Replay**
+- [x] **Bug 5 (Critical): Screen-Off Clock Return Flight Pivot Mismatch & Stale Snapshot Replay** — Fixed in PR #1 (`6b00370`)
   - **File:** `packages/SystemUI/src/com/android/systemui/prism/PrismClockReturnFlight.kt`
-  - **Issue:** `dx`/`dy` align top-left coordinates while `scaleX`/`scaleY` scale around `view.pivotX`/`view.pivotY` (center by default), causing an initial jump at `f = 1f`. Also `snapshotTimeMs` is not cleared when `start()` triggers, allowing duplicate flights within 3s.
-  - **Fix:** Compute translation delta compensating for `view.pivotX`/`view.pivotY` (aligning visual top-left with `dx = snapshot.left - loc[0] + (sx - 1f) * baseScaleX * view.pivotX`), and clear `snapshotTimeMs` once consumed.
+  - **Fix:** Compensated `dx`/`dy` for `view.pivotX`/`view.pivotY` and consumed `snapshotTimeMs = 0L` on `start()`.
 
-- [ ] **Bug 7b (Medium): Consecutive `hideHandedOff` Call Leaks Previous View Alpha at 0f**
+- [ ] **Bug 7b (Medium): Consecutive `hideHandedOff` Call Leaks Previous View Alpha at 0f** — Pending local 3-line patch (existing AOSP file)
   - **File:** `packages/SystemUI/src/com/android/systemui/keyguard/ui/view/InWindowLauncherUnlockAnimationManager.kt`
-  - **Issue:** If `hideHandedOff(newView)` is called while `handedOffClock` is already set to a different view, the old view's alpha is never restored and stays stuck at `0f`.
-  - **Fix:** Restore any previous `handedOffClock` (if `!== view`) before hiding the new view.
+  - **Patch:** Restore previous `handedOffClock` alpha in `hideHandedOff()` if `handedOffClock != null && handedOffClock !== view` (exact snippet in PR #1 description).
 
-- [ ] **Bug 8 (Medium): `CosFluidClock` Misses System Time / Timezone / 24h Format Changes**
+- [x] **Bug 8 (Medium): `CosFluidClock` Misses System Time / Timezone / 24h Format Changes** — Fixed in PR #1 (`6b00370`)
   - **File:** `packages/SystemUI/src/com/android/systemui/keyguard/ui/composable/clock/CosFluidClock.kt`
-  - **Issue:** Only polls time via `delay(60_000 - value % 60_000)` and does not listen to `ACTION_TIME_CHANGED` / `ACTION_TIMEZONE_CHANGED` or track `DateFormat.is24HourFormat(context)` in `remember`.
-  - **Fix:** Register a `BroadcastReceiver` in `DisposableEffect` for time/timezone/tick changes and include `is24Hour` in the clock state.
+  - **Fix:** Added `BroadcastReceiver` for `ACTION_TIME_TICK` / `ACTION_TIME_CHANGED` / `ACTION_TIMEZONE_CHANGED` / `ACTION_LOCALE_CHANGED` and keyed formatting on `is24Hour`.
 
 ---
 
 ## `AuroraAOSP/platform_packages_apps_Launcher3`
 
-- [ ] **Bug 2 (High): Unlock Handoff `activeInstance` Lockout Breaks Zero-Frame Transition**
-  - **Files:**
-    - `src/com/android/launcher3/glass/PrismLauncherClockGlass.kt`
-    - `quickstep/src/com/android/quickstep/cos/CosClockUnlock.kt`
-  - **Issue:** `FluidFlight.land()` / `FaceFlight.land()` calls `refreshGlassNow()` before `remove()`, intending 0-frame handoff, but `PrismLauncherClockGlass.render()` rejects any caller when `activeInstance !== this`, making the later handover code unreachable and causing a 1-frame non-glass flash.
-  - **Fix:** Add a `takeOver: Boolean = false` parameter to `render()` and pass `takeOver = true` from `refreshGlassNow()` / `land()` so the home clock atomically takes over the glass layer before `flightGlass` is removed.
+- [x] **Bug 2 (High): Unlock Handoff `activeInstance` Lockout Breaks Zero-Frame Transition** — Fixed in PR #1 (`c384afd`, `ffa7979`)
+  - **Files:** `PrismLauncherClockGlass.kt`, `CosClockView.kt`, `LockscreenClockWidget.kt`, `CosClockUnlock.kt`
+  - **Fix:** Added `takeOver: Boolean = false` to `render(...)` and passed `takeOver = true` during flight & `land()` handoff.
 
-- [ ] **Bug 3 (High): Launcher3 Glass Does Not Read `Settings.Secure.prism_glass_json` or Sync Theme Broadcasts**
-  - **Files:**
-    - `src/com/android/launcher3/glass/PrismKyantGlass.kt`
-    - `src/com/android/launcher3/glass/PrismLauncherClockGlass.kt`
-  - **Issue:** Unlike SystemUI's `PrismGlassConfig`, Launcher3 only reads `/data/system/prism/active/glass.json` and ignores `Settings.Secure.prism_glass_json`. `PrismLauncherClockGlass` also lacks `ACTION_THEME_CHANGED` invalidation and `tint` parsing.
-  - **Fix:** Read `Settings.Secure.getString(cr, "prism_glass_json")` with priority over file fallback in both classes, and invalidate `PrismLauncherClockGlass` cache on `ACTION_THEME_CHANGED`.
+- [x] **Bug 3 (High): Launcher3 Glass Does Not Read `Settings.Secure.prism_glass_json` or Sync Theme Broadcasts** — Fixed in PR #1 (`c384afd`, `ffa7979`)
+  - **Files:** `PrismKyantGlass.kt`, `PrismLauncherClockGlass.kt`, `CosClockView.kt`
+  - **Fix:** Prioritized `Settings.Secure.prism_glass_json` over file fallback and wired `PrismLauncherClockGlass.invalidateConfig()` on theme reload/refresh.
 
-- [ ] **Bug 6 (High): `CosClockView` Double-Renders Glass Every Frame**
+- [x] **Bug 6 (High): `CosClockView` Double-Renders Glass Every Frame** — Fixed in PR #1 (`ffa7979`)
   - **File:** `src/com/android/launcher3/cos/CosClockView.kt`
-  - **Issue:** `preDrawListener` calls `syncGlassTransform()` -> `renderGlassDigits()`, and then `onDraw()` calls `renderGlassDigits()` again in the same frame.
-  - **Fix:** Track `glassActive` (matching `LockscreenClockWidget.FaceView`) so `onDraw()` skips redundant `renderGlassDigits()` when already rendered in `onPreDraw`.
+  - **Fix:** Tracked `glassActive` so `onDraw()` skips redundant glass rendering when already drawn in `onPreDraw`.
 
-- [ ] **Bug 7a (Medium): Uncancelled `dateAlpha` Fade Animator in `FluidFlight.land()`**
+- [x] **Bug 7a (Medium): Uncancelled `dateAlpha` Fade Animator in `FluidFlight.land()`** — Fixed in PR #1 (`ffa7979`)
   - **File:** `quickstep/src/com/android/quickstep/cos/CosClockUnlock.kt`
-  - **Issue:** `ValueAnimator.ofFloat(0f, 1f)` in `FluidFlight.land()` is not tracked/cancelled; a rapid re-lock/unlock within 200ms causes the old animator to overwrite `dateAlpha = 0f` during the new flight.
-  - **Fix:** Store `dateAnimator` on `CosClockUnlock` and cancel it in `stop()` / `prepare()` / `finish()`.
+  - **Fix:** Stored `dateAnimator` on `CosClockUnlock` and cancelled it in `stop()`.
